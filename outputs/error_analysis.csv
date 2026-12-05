@@ -1,0 +1,29 @@
+dimension,segment,rows,B3_WAPE,LGBM_WAPE,improvement_pct,LGBM_bias
+store_type,type a,61789,10.49,7.47,28.78,-1.65
+store_type,type b,2142,10.23,7.68,24.91,-2.41
+store_type,type c,15133,12.08,8.07,33.23,-1.74
+store_type,type d,35627,11.02,7.63,30.79,-1.87
+assortment,assortment a (basic),60782,10.61,7.54,29.0,-1.52
+assortment,assortment b (extra),1134,9.51,7.07,25.67,-2.73
+assortment,assortment c (extended),52775,11.13,7.68,30.99,-1.96
+promo,no promo,61896,11.14,7.92,28.9,-2.43
+promo,promo day,52795,10.6,7.33,30.91,-1.17
+school,no school holiday,101147,9.99,7.34,26.6,-1.6
+school,school holiday,13544,16.67,9.4,43.62,-2.79
+gap,gap stores,18356,10.07,8.17,18.82,-1.71
+gap,other stores,96335,11.0,7.5,31.81,-1.76
+closure,day before a holiday closure,3977,26.0,9.82,62.25,-5.78
+closure,other days,110714,10.16,7.5,26.16,-1.57
+weekday,Mon,17861,9.68,7.73,20.18,-2.32
+weekday,Tue,20052,10.96,7.32,33.21,-0.01
+weekday,Wed,20049,10.94,8.04,26.52,-3.41
+weekday,Thu,18287,11.38,7.36,35.34,-2.22
+weekday,Fri,17863,11.25,7.5,33.36,-0.96
+weekday,Sat,20058,11.05,7.61,31.16,-1.48
+weekday,Sun,521,11.62,8.48,26.96,-3.8
+week,week 1,17923,16.1,9.56,40.64,-3.17
+week,week 2,19053,11.42,7.63,33.22,-1.8
+week,week 3,19057,8.95,7.51,16.02,-1.96
+week,week 4,19455,9.45,6.94,26.57,-0.68
+week,week 5,19056,10.55,7.12,32.53,-1.28
+week,week 6,20147,8.74,6.85,21.64,-1.54
