@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock Calculator</title>
+<style>
+  :root { --bg:#f7f7f5; --card:#ffffff; --ink:#191919; --muted:#666666; --line:#e6e6e6;
+          --blue:#257de0; --grey:#a3a3a3; --good:#0a7d24; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#141414; --card:#1e1e1e; --ink:#efefef; --muted:#9c9c9c; --line:#333333;
+            --blue:#338ced; --grey:#8a8a8a; --good:#3fbf5f; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width:980px; margin:0 auto; padding:28px 16px 48px; }
+  h1 { font-size:26px; margin:0 0 6px; }
+  .sub { color:var(--muted); margin:0 0 22px; max-width:760px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
+  .controls { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:18px; }
+  label { display:block; font-weight:600; }
+  .val { float:right; font-variant-numeric:tabular-nums; color:var(--blue); }
+  .hint { color:var(--muted); font-size:13px; margin-top:2px; }
+  input[type=range] { width:100%; margin-top:8px; accent-color:var(--blue); }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px; }
+  .kpi { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+  .kpi .k { color:var(--muted); font-size:13px; }
+  .kpi .v { font-size:26px; font-weight:700; font-variant-numeric:tabular-nums; margin-top:2px; }
+  .kpi .d { color:var(--muted); font-size:13px; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th, td { text-align:right; padding:8px 6px; border-bottom:1px solid var(--line); }
+  th:first-child, td:first-child { text-align:left; }
+  th { color:var(--muted); font-weight:600; font-size:13px; }
+  .better { color:var(--good); font-weight:600; }
+  .chartbox { position:relative; height:320px; }
+  .note { color:var(--muted); font-size:13px; }
+  .note p { margin:6px 0; }
+  a { color:var(--blue); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Rossmann stock calculator</h1>
+  <p class="sub">How much safety stock does a store need, and what does a better forecast save? Pick a service level and
+  business assumptions. Results come from the 6 holdout weeks (20 Jun – 31 Jul 2015) across 1,115 stores, comparing
+  LightGBM with the best simple baseline (B3) at the <b>same</b> service level.</p>
+
+  <section class="card controls" aria-label="Inputs">
+    <div>
+      <label for="svc">Service level <span class="val" id="svcV"></span></label>
+      <input type="range" id="svc" step="0.1">
+      <div class="hint">Share of store-weeks where stock covers demand</div>
+    </div>
+    <div>
+      <label for="mgn">Gross margin <span class="val" id="mgnV"></span></label>
+      <input type="range" id="mgn" min="10" max="60" step="1" value="30">
+      <div class="hint">Profit lost on each € of missed sales</div>
+    </div>
+    <div>
+      <label for="hld">Holding cost per year <span class="val" id="hldV"></span></label>
+      <input type="range" id="hld" min="5" max="50" step="1" value="25">
+      <div class="hint">Cost of keeping stock, as a share of its cost value</div>
+    </div>
+  </section>
+
+  <section class="kpis" aria-label="Headline results">
+    <div class="kpi"><div class="k" id="kFreedK">Stock freed across the chain</div><div class="v" id="kFreed"></div>
+      <div class="d">at cost value, LightGBM vs B3</div></div>
+    <div class="kpi"><div class="k">Yearly cost saving</div><div class="v" id="kSave"></div>
+      <div class="d">holding cost + lost profit</div></div>
+    <div class="kpi"><div class="k">Safety buffer above forecast</div><div class="v" id="kBuf"></div>
+      <div class="d" id="kBufD"></div></div>
+    <div class="kpi"><div class="k">Lowest-cost service level</div><div class="v" id="kOpt"></div>
+      <div class="d" id="kOptD"></div></div>
+  </section>
+
+  <section class="card" style="margin-top:16px" aria-label="Comparison table">
+    <table>
+      <thead><tr><th>Per store, per week</th><th>Best baseline (B3)</th><th>LightGBM</th><th>Difference</th></tr></thead>
+      <tbody id="tbl"></tbody>
+    </table>
+  </section>
+
+  <section class="card" aria-label="Cost by service level chart">
+    <div style="font-weight:600;margin-bottom:8px">Cost per store-week by service level</div>
+    <div class="chartbox"><canvas id="chart" role="img" aria-label="Line chart of cost per store-week against service level for B3 and LightGBM"></canvas></div>
+  </section>
+
+  <section class="note">
+    <p><b>How it works.</b> Each store's weekly stock = forecast × a buffer sized from that store's own forecast errors in
+    the backtest (Feb – Jun 2015), then tested on the unseen holdout weeks. Cost = excess stock × (1 − margin) × holding
+    cost ÷ 52 + lost sales × margin.</p>
+    <p><b>Limits.</b> Stock is in € of sales value (the data has no units). Yearly figures scale up 6 summer weeks.
+    Assumptions are illustrative. Full method and code:
+    <a href="https://github.com/namanrajyagor/rossmann-sales-forecasting">GitHub repository</a>.</p>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+const D = {"curves":{"B3":[{"achieved":46.626,"buffer_pct":-2.187,"excess":1051.979,"lost":1656.059},{"achieved":47.239,"buffer_pct":-2.068,"excess":1073.573,"lost":1627.34},{"achieved":47.778,"buffer_pct":-1.938,"excess":1097.57,"lost":1596.255},{"achieved":48.332,"buffer_pct":-1.823,"excess":1119.116,"lost":1569.03},{"achieved":48.87,"buffer_pct":-1.725,"excess":1137.637,"lost":1546.086},{"achieved":49.379,"buffer_pct":-1.628,"excess":1156.238,"lost":1523.502},{"achieved":50.082,"buffer_pct":-1.513,"excess":1178.589,"lost":1497.014},{"achieved":50.696,"buffer_pct":-1.391,"excess":1202.487,"lost":1469.518},{"achieved":51.1,"buffer_pct":-1.275,"excess":1225.567,"lost":1443.45},{"achieved":51.743,"buffer_pct":-1.158,"excess":1249.174,"lost":1417.418},{"achieved":52.147,"buffer_pct":-1.064,"excess":1268.305,"lost":1396.69},{"achieved":52.611,"buffer_pct":-0.949,"excess":1292.006,"lost":1371.477},{"achieved":53.0,"buffer_pct":-0.829,"excess":1316.931,"lost":1345.416},{"achieved":53.763,"buffer_pct":-0.705,"excess":1342.88,"lost":1318.954},{"achieved":54.362,"buffer_pct":-0.58,"excess":1369.442,"lost":1292.612},{"achieved":55.02,"buffer_pct":-0.459,"excess":1395.517,"lost":1267.434},{"achieved":55.484,"buffer_pct":-0.341,"excess":1421.276,"lost":1243.114},{"achieved":56.008,"buffer_pct":-0.206,"excess":1450.919,"lost":1215.71},{"achieved":56.606,"buffer_pct":-0.079,"excess":1479.299,"lost":1190.132},{"achieved":57.16,"buffer_pct":0.062,"excess":1511.181,"lost":1162.035},{"achieved":57.609,"buffer_pct":0.183,"excess":1538.586,"lost":1138.323},{"achieved":58.133,"buffer_pct":0.309,"excess":1567.546,"lost":1113.764},{"achieved":59.045,"buffer_pct":0.433,"excess":1596.359,"lost":1090.062},{"achieved":59.719,"buffer_pct":0.555,"excess":1625.193,"lost":1067.179},{"achieved":60.631,"buffer_pct":0.707,"excess":1661.58,"lost":1039.293},{"achieved":61.38,"buffer_pct":0.837,"excess":1693.364,"lost":1015.75},{"achieved":62.262,"buffer_pct":0.994,"excess":1732.088,"lost":988.081},{"achieved":62.951,"buffer_pct":1.127,"excess":1765.49,"lost":964.876},{"achieved":63.744,"buffer_pct":1.255,"excess":1797.836,"lost":943.194},{"achieved":64.492,"buffer_pct":1.385,"excess":1831.254,"lost":921.452},{"achieved":65.076,"buffer_pct":1.517,"excess":1865.572,"lost":899.676},{"achieved":65.749,"buffer_pct":1.665,"excess":1904.335,"lost":875.786},{"achieved":66.377,"buffer_pct":1.811,"excess":1942.993,"lost":852.615},{"achieved":67.006,"buffer_pct":1.952,"excess":1980.831,"lost":830.573},{"achieved":67.799,"buffer_pct":2.086,"excess":2017.051,"lost":810.065},{"achieved":68.173,"buffer_pct":2.219,"excess":2053.433,"lost":790.056},{"achieved":69.011,"buffer_pct":2.374,"excess":2096.037,"lost":767.277},{"achieved":69.774,"buffer_pct":2.53,"excess":2139.89,"lost":744.737},{"achieved":70.313,"buffer_pct":2.645,"excess":2172.412,"lost":728.496},{"achieved":70.836,"buffer_pct":2.764,"excess":2206.397,"lost":711.962},{"achieved":71.495,"buffer_pct":2.917,"excess":2250.171,"lost":691.224},{"achieved":72.063,"buffer_pct":3.046,"excess":2287.877,"lost":673.892},{"achieved":72.752,"buffer_pct":3.192,"excess":2330.519,"lost":654.86},{"achieved":73.365,"buffer_pct":3.346,"excess":2376.234,"lost":635.067},{"achieved":73.964,"buffer_pct":3.502,"excess":2422.7,"lost":615.51},{"achieved":74.652,"buffer_pct":3.65,"excess":2467.384,"lost":597.377},{"achieved":75.325,"buffer_pct":3.806,"excess":2514.717,"lost":578.815},{"achieved":76.104,"buffer_pct":3.954,"excess":2560.305,"lost":561.63},{"achieved":76.657,"buffer_pct":4.093,"excess":2603.474,"lost":545.875},{"achieved":77.136,"buffer_pct":4.255,"excess":2654.185,"lost":527.921},{"achieved":77.75,"buffer_pct":4.419,"excess":2706.02,"lost":510.145},{"achieved":78.513,"buffer_pct":4.581,"excess":2757.736,"lost":493.081},{"achieved":79.231,"buffer_pct":4.753,"excess":2813.042,"lost":475.638},{"achieved":79.829,"buffer_pct":4.917,"excess":2866.191,"lost":459.506},{"achieved":80.608,"buffer_pct":5.095,"excess":2924.586,"lost":442.445},{"achieved":81.46,"buffer_pct":5.274,"excess":2984.381,"lost":426.034},{"achieved":82.119,"buffer_pct":5.442,"excess":3040.701,"lost":411.332},{"achieved":82.643,"buffer_pct":5.611,"excess":3097.964,"lost":396.984},{"achieved":83.032,"buffer_pct":5.756,"excess":3147.692,"lost":385.007},{"achieved":83.495,"buffer_pct":5.958,"excess":3216.868,"lost":368.861},{"achieved":83.959,"buffer_pct":6.105,"excess":3267.709,"lost":357.381},{"achieved":84.558,"buffer_pct":6.264,"excess":3323.144,"lost":345.408},{"achieved":85.111,"buffer_pct":6.451,"excess":3388.861,"lost":331.88},{"achieved":85.635,"buffer_pct":6.631,"excess":3452.599,"lost":319.381},{"achieved":86.084,"buffer_pct":6.81,"excess":3516.509,"lost":307.341},{"achieved":86.698,"buffer_pct":7.002,"excess":3585.539,"lost":294.932},{"achieved":87.281,"buffer_pct":7.203,"excess":3658.439,"lost":282.612},{"achieved":87.625,"buffer_pct":7.349,"excess":3711.667,"lost":274.003},{"achieved":88.044,"buffer_pct":7.508,"excess":3770.226,"lost":264.913},{"achieved":88.658,"buffer_pct":7.742,"excess":3856.396,"lost":252.17},{"achieved":89.122,"buffer_pct":7.95,"excess":3933.972,"lost":241.39},{"achieved":89.615,"buffer_pct":8.143,"excess":4006.027,"lost":231.863},{"achieved":90.079,"buffer_pct":8.348,"excess":4083.219,"lost":222.219},{"achieved":90.364,"buffer_pct":8.505,"excess":4142.924,"lost":215.028},{"achieved":90.947,"buffer_pct":8.692,"excess":4214.048,"lost":206.886},{"achieved":91.202,"buffer_pct":8.871,"excess":4282.405,"lost":199.479},{"achieved":91.546,"buffer_pct":9.082,"excess":4363.38,"lost":191.027},{"achieved":91.905,"buffer_pct":9.319,"excess":4454.662,"lost":181.926},{"achieved":92.369,"buffer_pct":9.538,"excess":4539.632,"lost":173.973},{"achieved":92.638,"buffer_pct":9.724,"excess":4612.009,"lost":167.459},{"achieved":92.877,"buffer_pct":9.916,"excess":4686.593,"lost":161.014},{"achieved":93.087,"buffer_pct":10.054,"excess":4740.651,"lost":156.521},{"achieved":93.491,"buffer_pct":10.209,"excess":4801.583,"lost":151.698},{"achieved":93.85,"buffer_pct":10.39,"excess":4873.0,"lost":146.382},{"achieved":94.149,"buffer_pct":10.56,"excess":4940.218,"lost":141.633},{"achieved":94.284,"buffer_pct":10.741,"excess":5012.153,"lost":136.715},{"achieved":94.464,"buffer_pct":10.936,"excess":5089.541,"lost":131.587},{"achieved":94.733,"buffer_pct":11.135,"excess":5169.014,"lost":126.603},{"achieved":95.122,"buffer_pct":11.356,"excess":5257.785,"lost":121.441},{"achieved":95.212,"buffer_pct":11.506,"excess":5317.933,"lost":118.15},{"achieved":95.451,"buffer_pct":11.702,"excess":5396.741,"lost":113.97},{"achieved":95.691,"buffer_pct":11.905,"excess":5478.894,"lost":109.844},{"achieved":95.885,"buffer_pct":12.124,"excess":5567.283,"lost":105.667},{"achieved":96.124,"buffer_pct":12.347,"excess":5657.941,"lost":101.591},{"achieved":96.319,"buffer_pct":12.535,"excess":5734.21,"lost":98.354},{"achieved":96.558,"buffer_pct":12.715,"excess":5807.693,"lost":95.424},{"achieved":96.738,"buffer_pct":12.911,"excess":5887.834,"lost":92.414},{"achieved":96.903,"buffer_pct":13.107,"excess":5968.004,"lost":89.555},{"achieved":96.992,"buffer_pct":13.3,"excess":6047.125,"lost":86.867},{"achieved":97.082,"buffer_pct":13.512,"excess":6133.899,"lost":84.013},{"achieved":97.247,"buffer_pct":13.721,"excess":6220.082,"lost":81.29},{"achieved":97.381,"buffer_pct":13.924,"excess":6303.312,"lost":78.799},{"achieved":97.441,"buffer_pct":14.106,"excess":6378.452,"lost":76.697},{"achieved":97.576,"buffer_pct":14.331,"excess":6471.441,"lost":74.216},{"achieved":97.666,"buffer_pct":14.545,"excess":6560.029,"lost":71.969},{"achieved":97.711,"buffer_pct":14.744,"excess":6642.062,"lost":69.954},{"achieved":97.8,"buffer_pct":14.958,"excess":6730.768,"lost":67.838},{"achieved":97.89,"buffer_pct":15.176,"excess":6820.97,"lost":65.736},{"achieved":97.935,"buffer_pct":15.379,"excess":6904.999,"lost":63.834},{"achieved":98.115,"buffer_pct":15.604,"excess":6998.454,"lost":61.821},{"achieved":98.249,"buffer_pct":15.836,"excess":7095.086,"lost":59.936},{"achieved":98.294,"buffer_pct":16.031,"excess":7176.258,"lost":58.412},{"achieved":98.384,"buffer_pct":16.283,"excess":7281.252,"lost":56.534},{"achieved":98.489,"buffer_pct":16.564,"excess":7398.237,"lost":54.633},{"achieved":98.638,"buffer_pct":16.807,"excess":7499.882,"lost":53.134},{"achieved":98.728,"buffer_pct":17.095,"excess":7620.236,"lost":51.554},{"achieved":98.788,"buffer_pct":17.361,"excess":7731.597,"lost":50.177},{"achieved":98.923,"buffer_pct":17.656,"excess":7855.335,"lost":48.815},{"achieved":98.982,"buffer_pct":17.952,"excess":7979.577,"lost":47.566},{"achieved":98.997,"buffer_pct":18.232,"excess":8097.28,"lost":46.461},{"achieved":99.072,"buffer_pct":18.512,"excess":8214.827,"lost":45.403},{"achieved":99.177,"buffer_pct":18.861,"excess":8361.395,"lost":44.261},{"achieved":99.222,"buffer_pct":19.269,"excess":8533.079,"lost":43.01},{"achieved":99.267,"buffer_pct":19.612,"excess":8677.43,"lost":42.04},{"achieved":99.372,"buffer_pct":20.07,"excess":8870.456,"lost":40.895},{"achieved":99.401,"buffer_pct":20.479,"excess":9043.075,"lost":39.939},{"achieved":99.431,"buffer_pct":20.962,"excess":9246.468,"lost":38.871},{"achieved":99.506,"buffer_pct":21.506,"excess":9476.28,"lost":37.884},{"achieved":99.566,"buffer_pct":22.16,"excess":9752.641,"lost":36.832},{"achieved":99.596,"buffer_pct":22.791,"excess":10018.807,"lost":35.935},{"achieved":99.641,"buffer_pct":23.535,"excess":10333.42,"lost":35.024},{"achieved":99.716,"buffer_pct":24.366,"excess":10685.002,"lost":34.166},{"achieved":99.731,"buffer_pct":25.239,"excess":11054.062,"lost":33.406},{"achieved":99.791,"buffer_pct":26.27,"excess":11490.322,"lost":32.682},{"achieved":99.791,"buffer_pct":27.325,"excess":11936.784,"lost":32.007},{"achieved":99.82,"buffer_pct":28.396,"excess":12390.297,"lost":31.357},{"achieved":99.82,"buffer_pct":29.699,"excess":12941.949,"lost":30.626},{"achieved":99.85,"buffer_pct":31.157,"excess":13558.889,"lost":29.864},{"achieved":99.865,"buffer_pct":32.704,"excess":14214.047,"lost":29.169},{"achieved":99.895,"buffer_pct":35.278,"excess":15304.117,"lost":28.173}],"LGBM":[{"achieved":39.548,"buffer_pct":-0.976,"excess":722.873,"lost":1356.032},{"achieved":39.862,"buffer_pct":-0.912,"excess":733.061,"lost":1339.721},{"achieved":40.147,"buffer_pct":-0.848,"excess":743.498,"lost":1323.232},{"achieved":40.536,"buffer_pct":-0.785,"excess":753.78,"lost":1307.21},{"achieved":40.85,"buffer_pct":-0.725,"excess":763.735,"lost":1291.953},{"achieved":41.344,"buffer_pct":-0.66,"excess":774.641,"lost":1275.497},{"achieved":41.718,"buffer_pct":-0.588,"excess":786.695,"lost":1257.624},{"achieved":42.331,"buffer_pct":-0.511,"excess":799.782,"lost":1238.631},{"achieved":42.735,"buffer_pct":-0.445,"excess":811.283,"lost":1222.29},{"achieved":43.154,"buffer_pct":-0.39,"excess":820.913,"lost":1208.825},{"achieved":43.543,"buffer_pct":-0.327,"excess":831.919,"lost":1193.669},{"achieved":44.187,"buffer_pct":-0.244,"excess":846.696,"lost":1173.717},{"achieved":44.576,"buffer_pct":-0.167,"excess":860.575,"lost":1155.394},{"achieved":45.189,"buffer_pct":-0.092,"excess":874.308,"lost":1137.596},{"achieved":45.683,"buffer_pct":-0.02,"excess":887.488,"lost":1120.888},{"achieved":46.252,"buffer_pct":0.04,"excess":898.754,"lost":1106.908},{"achieved":46.581,"buffer_pct":0.105,"excess":911.049,"lost":1091.923},{"achieved":47.045,"buffer_pct":0.175,"excess":924.309,"lost":1076.031},{"achieved":47.434,"buffer_pct":0.237,"excess":936.138,"lost":1062.063},{"achieved":47.943,"buffer_pct":0.306,"excess":949.519,"lost":1046.527},{"achieved":48.376,"buffer_pct":0.376,"excess":963.323,"lost":1030.829},{"achieved":48.721,"buffer_pct":0.449,"excess":977.764,"lost":1014.623},{"achieved":49.125,"buffer_pct":0.503,"excess":988.472,"lost":1002.801},{"achieved":49.559,"buffer_pct":0.565,"excess":1000.912,"lost":989.308},{"achieved":50.112,"buffer_pct":0.628,"excess":1013.616,"lost":975.763},{"achieved":50.531,"buffer_pct":0.688,"excess":1025.859,"lost":962.963},{"achieved":50.995,"buffer_pct":0.747,"excess":1038.096,"lost":950.359},{"achieved":51.519,"buffer_pct":0.812,"excess":1051.496,"lost":936.823},{"achieved":52.042,"buffer_pct":0.875,"excess":1064.758,"lost":923.726},{"achieved":52.551,"buffer_pct":0.941,"excess":1078.973,"lost":910.006},{"achieved":52.836,"buffer_pct":0.998,"excess":1091.11,"lost":898.478},{"achieved":53.269,"buffer_pct":1.064,"excess":1105.328,"lost":885.127},{"achieved":53.673,"buffer_pct":1.115,"excess":1116.51,"lost":874.77},{"achieved":54.152,"buffer_pct":1.179,"excess":1130.468,"lost":862.14},{"achieved":54.511,"buffer_pct":1.24,"excess":1144.017,"lost":850.144},{"achieved":54.945,"buffer_pct":1.298,"excess":1156.915,"lost":838.961},{"achieved":55.394,"buffer_pct":1.353,"excess":1169.551,"lost":828.189},{"achieved":55.843,"buffer_pct":1.41,"excess":1182.362,"lost":817.426},{"achieved":56.307,"buffer_pct":1.469,"excess":1196.04,"lost":806.208},{"achieved":56.651,"buffer_pct":1.533,"excess":1210.718,"lost":794.437},{"achieved":57.055,"buffer_pct":1.581,"excess":1222.097,"lost":785.451},{"achieved":57.684,"buffer_pct":1.656,"excess":1239.816,"lost":771.746},{"achieved":58.103,"buffer_pct":1.717,"excess":1254.255,"lost":760.872},{"achieved":58.492,"buffer_pct":1.791,"excess":1272.077,"lost":747.676},{"achieved":59.045,"buffer_pct":1.869,"excess":1291.008,"lost":734.009},{"achieved":59.524,"buffer_pct":1.929,"excess":1305.733,"lost":723.566},{"achieved":59.913,"buffer_pct":1.987,"excess":1320.076,"lost":713.611},{"achieved":60.287,"buffer_pct":2.052,"excess":1336.246,"lost":702.625},{"achieved":60.721,"buffer_pct":2.132,"excess":1356.479,"lost":689.249},{"achieved":61.245,"buffer_pct":2.204,"excess":1374.772,"lost":677.496},{"achieved":61.679,"buffer_pct":2.275,"excess":1392.891,"lost":666.115},{"achieved":61.978,"buffer_pct":2.34,"excess":1409.785,"lost":655.686},{"achieved":62.487,"buffer_pct":2.401,"excess":1425.675,"lost":646.145},{"achieved":62.831,"buffer_pct":2.468,"excess":1443.257,"lost":635.769},{"achieved":63.295,"buffer_pct":2.531,"excess":1460.108,"lost":625.983},{"achieved":64.028,"buffer_pct":2.614,"excess":1482.29,"lost":613.486},{"achieved":64.372,"buffer_pct":2.667,"excess":1496.581,"lost":605.642},{"achieved":64.836,"buffer_pct":2.728,"excess":1513.254,"lost":596.69},{"achieved":65.33,"buffer_pct":2.81,"excess":1535.591,"lost":585.015},{"achieved":65.839,"buffer_pct":2.887,"excess":1556.962,"lost":574.073},{"achieved":66.258,"buffer_pct":2.956,"excess":1576.357,"lost":564.358},{"achieved":66.931,"buffer_pct":3.033,"excess":1597.871,"lost":553.842},{"achieved":67.664,"buffer_pct":3.106,"excess":1618.656,"lost":544.125},{"achieved":68.263,"buffer_pct":3.18,"excess":1639.968,"lost":534.545},{"achieved":68.652,"buffer_pct":3.249,"excess":1660.137,"lost":525.744},{"achieved":69.22,"buffer_pct":3.325,"excess":1682.341,"lost":516.294},{"achieved":69.669,"buffer_pct":3.399,"excess":1704.48,"lost":507.248},{"achieved":70.043,"buffer_pct":3.474,"excess":1726.931,"lost":498.239},{"achieved":70.373,"buffer_pct":3.553,"excess":1750.474,"lost":488.971},{"achieved":70.807,"buffer_pct":3.622,"excess":1771.502,"lost":480.832},{"achieved":71.42,"buffer_pct":3.717,"excess":1800.192,"lost":470.002},{"achieved":71.809,"buffer_pct":3.788,"excess":1821.771,"lost":462.033},{"achieved":72.333,"buffer_pct":3.874,"excess":1848.338,"lost":452.516},{"achieved":72.752,"buffer_pct":3.954,"excess":1873.407,"lost":443.828},{"achieved":73.246,"buffer_pct":4.031,"excess":1897.334,"lost":435.749},{"achieved":73.59,"buffer_pct":4.097,"excess":1918.011,"lost":428.923},{"achieved":73.949,"buffer_pct":4.164,"excess":1939.199,"lost":422.042},{"achieved":74.368,"buffer_pct":4.249,"excess":1966.256,"lost":413.444},{"achieved":74.802,"buffer_pct":4.333,"excess":1993.104,"lost":405.096},{"achieved":75.161,"buffer_pct":4.417,"excess":2019.916,"lost":396.934},{"achieved":75.61,"buffer_pct":4.497,"excess":2045.654,"lost":389.277},{"achieved":75.969,"buffer_pct":4.574,"excess":2070.873,"lost":381.948},{"achieved":76.373,"buffer_pct":4.662,"excess":2099.451,"lost":373.838},{"achieved":76.837,"buffer_pct":4.751,"excess":2128.511,"lost":365.819},{"achieved":77.241,"buffer_pct":4.844,"excess":2159.216,"lost":357.589},{"achieved":77.555,"buffer_pct":4.914,"excess":2182.462,"lost":351.508},{"achieved":78.168,"buffer_pct":5.029,"excess":2220.745,"lost":341.784},{"achieved":78.632,"buffer_pct":5.127,"excess":2253.682,"lost":333.656},{"achieved":79.081,"buffer_pct":5.211,"excess":2282.145,"lost":326.813},{"achieved":79.605,"buffer_pct":5.312,"excess":2316.339,"lost":318.822},{"achieved":79.979,"buffer_pct":5.402,"excess":2347.07,"lost":311.86},{"achieved":80.458,"buffer_pct":5.505,"excess":2382.528,"lost":304.026},{"achieved":80.892,"buffer_pct":5.594,"excess":2412.91,"lost":297.499},{"achieved":81.326,"buffer_pct":5.683,"excess":2443.768,"lost":291.059},{"achieved":81.775,"buffer_pct":5.776,"excess":2476.211,"lost":284.478},{"achieved":82.268,"buffer_pct":5.875,"excess":2510.873,"lost":277.708},{"achieved":82.792,"buffer_pct":6.002,"excess":2555.661,"lost":269.309},{"achieved":83.451,"buffer_pct":6.115,"excess":2595.585,"lost":262.153},{"achieved":83.855,"buffer_pct":6.212,"excess":2630.396,"lost":256.148},{"achieved":84.318,"buffer_pct":6.331,"excess":2672.823,"lost":249.069},{"achieved":84.573,"buffer_pct":6.431,"excess":2709.013,"lost":243.18},{"achieved":84.992,"buffer_pct":6.551,"excess":2752.429,"lost":236.323},{"achieved":85.426,"buffer_pct":6.667,"excess":2794.297,"lost":229.898},{"achieved":85.875,"buffer_pct":6.78,"excess":2835.535,"lost":223.823},{"achieved":86.338,"buffer_pct":6.91,"excess":2883.369,"lost":217.027},{"achieved":86.817,"buffer_pct":7.062,"excess":2939.03,"lost":209.474},{"achieved":87.311,"buffer_pct":7.181,"excess":2983.431,"lost":203.691},{"achieved":87.67,"buffer_pct":7.317,"excess":3033.958,"lost":197.368},{"achieved":88.089,"buffer_pct":7.435,"excess":3077.706,"lost":192.093},{"achieved":88.448,"buffer_pct":7.554,"excess":3122.51,"lost":186.869},{"achieved":88.763,"buffer_pct":7.684,"excess":3171.461,"lost":181.325},{"achieved":89.137,"buffer_pct":7.832,"excess":3227.224,"lost":175.221},{"achieved":89.541,"buffer_pct":7.979,"excess":3282.87,"lost":169.381},{"achieved":89.975,"buffer_pct":8.142,"excess":3344.873,"lost":163.193},{"achieved":90.319,"buffer_pct":8.289,"excess":3401.116,"lost":157.843},{"achieved":90.648,"buffer_pct":8.432,"excess":3455.812,"lost":152.88},{"achieved":90.947,"buffer_pct":8.598,"excess":3519.645,"lost":147.36},{"achieved":91.246,"buffer_pct":8.743,"excess":3575.563,"lost":142.697},{"achieved":91.546,"buffer_pct":8.917,"excess":3643.24,"lost":137.301},{"achieved":91.965,"buffer_pct":9.086,"excess":3708.717,"lost":132.306},{"achieved":92.563,"buffer_pct":9.278,"excess":3784.056,"lost":126.949},{"achieved":92.937,"buffer_pct":9.473,"excess":3860.39,"lost":121.854},{"achieved":93.326,"buffer_pct":9.647,"excess":3928.827,"lost":117.579},{"achieved":93.596,"buffer_pct":9.86,"excess":4012.801,"lost":112.589},{"achieved":93.925,"buffer_pct":10.088,"excess":4103.463,"lost":107.483},{"achieved":94.269,"buffer_pct":10.308,"excess":4190.613,"lost":102.842},{"achieved":94.613,"buffer_pct":10.552,"excess":4287.812,"lost":98.068},{"achieved":94.942,"buffer_pct":10.808,"excess":4390.394,"lost":93.367},{"achieved":95.361,"buffer_pct":11.097,"excess":4506.564,"lost":88.457},{"achieved":95.676,"buffer_pct":11.407,"excess":4631.277,"lost":83.686},{"achieved":95.96,"buffer_pct":11.734,"excess":4763.418,"lost":78.996},{"achieved":96.184,"buffer_pct":12.034,"excess":4884.83,"lost":75.014},{"achieved":96.663,"buffer_pct":12.384,"excess":5027.201,"lost":70.858},{"achieved":96.947,"buffer_pct":12.78,"excess":5188.727,"lost":66.772},{"achieved":97.247,"buffer_pct":13.232,"excess":5373.642,"lost":62.494},{"achieved":97.576,"buffer_pct":13.745,"excess":5583.854,"lost":58.156},{"achieved":97.89,"buffer_pct":14.257,"excess":5794.638,"lost":54.557},{"achieved":98.339,"buffer_pct":14.998,"excess":6100.374,"lost":50.459},{"achieved":98.728,"buffer_pct":16.006,"excess":6518.16,"lost":46.287},{"achieved":99.012,"buffer_pct":17.314,"excess":7061.502,"lost":42.243}]},"min":85.0,"max":99.0,"stores":1115};
+const $ = id => document.getElementById(id);
+const eur = (v, d = 0) => (v < 0 ? "−€" : "€") + Math.abs(v).toLocaleString("en-GB", {minimumFractionDigits: d, maximumFractionDigits: d});
+const big = v => Math.abs(v) >= 1e6 ? (v < 0 ? "−€" : "€") + (Math.abs(v) / 1e6).toFixed(2) + "M" : eur(v);
+
+function at(m, level, key) {           // value on a method's curve at an achieved service level
+  const c = D.curves[m];
+  for (let i = 1; i < c.length; i++) {
+    if (c[i].achieved >= level) {
+      const a = c[i - 1], b = c[i], span = b.achieved - a.achieved;
+      return span <= 0 ? b[key] : a[key] + (b[key] - a[key]) * (level - a.achieved) / span;
+    }
+  }
+  return c[c.length - 1][key];
+}
+const cost = (excess, lost, mg, hd) => excess * (1 - mg) * hd / 52 + lost * mg;
+
+const svc = $("svc"), mgn = $("mgn"), hld = $("hld");
+svc.min = D.min; svc.max = D.max; svc.value = Math.min(Math.max(95, D.min), D.max);
+
+const css = getComputedStyle(document.documentElement);
+const BLUE = css.getPropertyValue("--blue").trim(), GREY = css.getPropertyValue("--grey").trim(),
+      MUTED = css.getPropertyValue("--muted").trim(), LINE = css.getPropertyValue("--line").trim();
+let chart = null;
+
+function update() {
+  const s = +svc.value, mg = mgn.value / 100, hd = hld.value / 100;
+  $("svcV").textContent = s.toFixed(1) + "%"; $("mgnV").textContent = mgn.value + "%"; $("hldV").textContent = hld.value + "%";
+
+  const r = {};
+  for (const m of ["B3", "LGBM"]) {
+    const ex = at(m, s, "excess"), lo = at(m, s, "lost");
+    r[m] = {excess: ex, lost: lo, buf: at(m, s, "buffer_pct"), cost: cost(ex, lo, mg, hd)};
+  }
+  const freed = (r.B3.excess - r.LGBM.excess) * D.stores * (1 - mg);
+  const save = (r.B3.cost - r.LGBM.cost) * D.stores * 52;
+  $("kFreedK").textContent = freed >= 0 ? "Stock freed across the chain" : "Extra stock needed across the chain";
+  $("kFreed").textContent = big(Math.abs(freed));
+  $("kSave").textContent = big(save);
+  $("kBuf").textContent = r.LGBM.buf.toFixed(1) + "%";
+  $("kBufD").textContent = "LightGBM, vs " + r.B3.buf.toFixed(1) + "% for B3";
+
+  const curveCost = m => D.curves[m].filter(p => p.achieved >= 85).map(p => ({x: p.achieved, y: cost(p.excess, p.lost, mg, hd)}));
+  const cl = curveCost("LGBM"), cb = curveCost("B3");
+  const best = cl.reduce((a, b) => b.y < a.y ? b : a);
+  const co = (1 - mg) * hd / 52;
+  $("kOpt").textContent = best.x.toFixed(1) + "%";
+  $("kOptD").textContent = "LightGBM on holdout · theory: " + (100 * mg / (mg + co)).toFixed(1) + "%";
+
+  const rows = [["Excess stock (€)", "excess", 0], ["Lost sales (€)", "lost", 0], ["Cost (€)", "cost", 2]];
+  $("tbl").innerHTML = rows.map(([name, k, d]) => {
+    const diff = r.B3[k] - r.LGBM[k];
+    return `<tr><td>${name}</td><td>${eur(r.B3[k], d)}</td><td>${eur(r.LGBM[k], d)}</td>` +
+           `<td class="${diff > 0 ? "better" : ""}">${diff > 0 ? eur(diff, d) + " less" : eur(-diff, d) + " more"}</td></tr>`;
+  }).join("");
+
+  const ys = cl.concat(cb).map(p => p.y), yMin = Math.min(...ys), yMax = Math.max(...ys);
+  const marker = [{x: s, y: yMin}, {x: s, y: yMax}];
+  if (!window.Chart) return;
+  if (!chart) {
+    chart = new Chart($("chart"), {
+      type: "line",
+      data: {datasets: [
+        {label: "Best baseline (B3)", data: cb, borderColor: GREY, backgroundColor: GREY, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4},
+        {label: "LightGBM", data: cl, borderColor: BLUE, backgroundColor: BLUE, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4},
+        {label: "Selected", data: marker, borderColor: MUTED, borderDash: [4, 4], borderWidth: 1, pointRadius: 0}]},
+      options: {maintainAspectRatio: false, animation: false, interaction: {mode: "nearest", intersect: false},
+        scales: {x: {type: "linear", min: Math.floor(D.min), max: 100, title: {display: true, text: "Service level achieved (%)", color: MUTED},
+                     ticks: {color: MUTED}, grid: {color: LINE}},
+                 y: {title: {display: true, text: "€ per store-week", color: MUTED},
+                     ticks: {color: MUTED, callback: v => "€" + v}, grid: {color: LINE}}},
+        plugins: {legend: {labels: {color: MUTED, filter: i => i.text !== "Selected"}},
+                  tooltip: {filter: i => i.dataset.label !== "Selected",
+                            callbacks: {title: i => i[0].parsed.x.toFixed(1) + "% service",
+                                        label: i => i.dataset.label + ": " + eur(i.parsed.y, 2)}}}}
+    });
+  } else {
+    chart.data.datasets[0].data = cb; chart.data.datasets[1].data = cl; chart.data.datasets[2].data = marker;
+    chart.update();
+  }
+}
+[svc, mgn, hld].forEach(el => el.addEventListener("input", update));
+update();
+</script>
+</body>
+</html>
